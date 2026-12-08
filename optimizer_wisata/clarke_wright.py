@@ -63,7 +63,7 @@ def skor_praalokasi(data):
     perjalanan. Dipakai langkah 2 dan 3, yaitu ketika keanggotaan destinasi
     ditentukan dan hari kunjungan belum ada.
 
-    Saklar cuaca diambil dari dataset, bukan dari nilai bawaan skor_terkoreksi.
+    Switch cuaca diambil dari dataset, bukan dari nilai bawaan skor_terkoreksi.
     Tanpa itu koreksinya selalu mati berapa pun rho-nya, dan peringkat langkah 2
     diam-diam mengabaikan cuaca sementara langkah 10 memperhitungkannya.
     """
@@ -101,7 +101,7 @@ def _pola_menginap(data):
 
 
 def _bangun_solusi(data, anggaran, bobot, kunci, tolak, minimum_kategori,
-                   kategori_wajib, kota_menginap):
+                   kategori_wajib, kota_menginap, maksimum_kategori=None):
     """Satu kali konstruksi sepuluh langkah untuk satu pola kota menginap."""
     node, tau = data["node"], data["tau"]
 
@@ -143,8 +143,20 @@ def _bangun_solusi(data, anggaran, bobot, kunci, tolak, minimum_kategori,
         awal, akhir = hotel[d], hotel[M.malam_akhir(d, m)]
         if awal is None or akhir is None:
             continue
+        # Batas maksimum kategori dihitung lintas hari. Destinasi terkunci
+        # dihitung sejak awal supaya tempatnya dicadangkan, dan tidak pernah
+        # tertahan oleh batas itu sendiri.
+        hitung = M.jumlah_kategori(
+            data, [i for i in data["P"] if solusi["pilih"][i] and i not in kunci]
+            + [i for i in kunci if i in tau])
+
+        def muat_batas(isi):
+            return M.muat_maksimum(data, hitung, [n for n in isi if n not in kunci],
+                                   maksimum_kategori)
+
         tersedia = [i for i in urut
-                    if node[i]["kota"] == kota_hari[d] and not solusi["pilih"][i]]
+                    if node[i]["kota"] == kota_hari[d] and not solusi["pilih"][i]
+                    and muat_batas([i])]
 
         # langkah 5: satu rute pulang pergi terpisah untuk tiap destinasi
         milik = {i: idx for idx, i in enumerate(tersedia)}
@@ -173,6 +185,8 @@ def _bangun_solusi(data, anggaran, bobot, kunci, tolak, minimum_kategori,
             if segmen[si][-1] != i or segmen[sj][0] != j:
                 continue
             gabung = segmen[si] + segmen[sj]
+            if not muat_batas(gabung):
+                continue
             calon = M.rute_tetangga_terdekat(data, awal, akhir, gabung)
             layak, _ = M.hari_muat(data, calon, d)
             if not layak:
@@ -194,7 +208,7 @@ def _bangun_solusi(data, anggaran, bobot, kunci, tolak, minimum_kategori,
         if terbaik is None:
             terbaik, isi_terbaik = [awal, akhir], []
         for i in tersedia:
-            if i in isi_terbaik:
+            if i in isi_terbaik or not muat_batas(isi_terbaik + [i]):
                 continue
             calon = M.rute_tetangga_terdekat(data, awal, akhir, isi_terbaik + [i])
             layak, _ = M.hari_muat(data, calon, d)
@@ -222,7 +236,7 @@ def _bangun_solusi(data, anggaran, bobot, kunci, tolak, minimum_kategori,
 
 def jalankan_cws(data, anggaran, bobot, kunci=None, tolak=None,
                  minimum_kategori=None, kategori_wajib=None, cetak=False,
-                 bobot_penalti=None):
+                 bobot_penalti=None, maksimum_kategori=None):
     """Menjalankan Clarke-Wright Savings, sepuluh langkah subbab 2.5.
 
     Urutan pengerjaannya tidak sama dengan urutan nomor langkahnya. Langkah 3,
@@ -243,9 +257,11 @@ def jalankan_cws(data, anggaran, bobot, kunci=None, tolak=None,
     terbaik = None
     for pola in _pola_menginap(data):
         kandidat = _bangun_solusi(data, anggaran, bobot, kunci, tolak,
-                                  minimum_kategori, kategori_wajib, pola)
+                                  minimum_kategori, kategori_wajib, pola,
+                                  maksimum_kategori)
         nilai = M.fitness(data, kandidat, anggaran, bobot,
-                          minimum_kategori, kategori_wajib, bobot_penalti)
+                          minimum_kategori, kategori_wajib, bobot_penalti,
+                          maksimum_kategori)
         if terbaik is None or nilai["F"] < terbaik[0]["F"] - M.TOLERANSI:
             terbaik = (nilai, kandidat, pola)
 

@@ -18,6 +18,7 @@
     <nav class="nav">
       <a href="#" data-pindah="beranda" class="aktif">Beranda</a>
       <a href="#" data-pindah="rencana">Buat Itinerary</a>
+      <a href="#" data-pindah="profil">Profil Bobot</a>
     </nav>
   </div>
 </header>
@@ -111,6 +112,16 @@
             Jendela menentukan rentang jam destinasi boleh dikunjungi; kuota membatasi
             lama satu hari dipakai, termasuk waktu tempuh dan menunggu jam buka.
           </p>
+          <label class="label-kecil" style="margin-top:14px" for="jeda">
+            Waktu luang per destinasi (menit)</label>
+          <input type="number" id="jeda" min="0" max="120" step="5" class="kolom">
+          <p class="bantu">
+            Ditambahkan pada setiap destinasi di luar lama kunjungannya, untuk parkir,
+            membeli tiket, berjalan masuk, beristirahat, atau sekadar tidak terburu-buru.
+            Makin besar nilainya, makin longgar jadwalnya dan makin sedikit destinasi
+            yang muat dalam sehari.
+          </p>
+          <p class="bantu" id="keterangan-istirahat"></p>
           <label class="pilihan-centang">
             <input type="checkbox" id="cuaca">
             <span>Pertimbangkan prakiraan cuaca</span>
@@ -133,39 +144,106 @@
           <label class="label-kecil" style="margin-top:18px">Kategori destinasi</label>
           <p class="bantu" style="margin-top:-4px">
             Centang kategori yang diminati, lalu tentukan berapa destinasi paling
-            sedikit yang harus muncul dari kategori itu. Tanpa centang, seluruh
+            sedikit (Min.) yang harus muncul dari kategori itu. Tanpa centang, seluruh
             kategori dianggap boleh.
+          </p>
+          <p class="bantu">
+            Maks. membatasi berapa destinasi paling banyak dari satu kategori, supaya
+            itinerary tidak didominasi satu jenis tempat. Kosong berarti tanpa batas.
+            Mengisinya tidak menyaring kategori lain, jadi cukup isi Maks. pada
+            kategori yang ingin dikurangi.
           </p>
           <div id="pilihan-kategori" class="kategori-kisi"></div>
         </div>
 
         <details class="kartu-blok lanjutan">
-          <summary>Pilihan lanjutan</summary>
-          <div class="dua-kolom" style="margin-top:14px">
+          <summary>Tambah destinasi sendiri</summary>
+          <p class="bantu" style="margin-top:12px">
+            Destinasi yang ditambahkan di sini hanya berlaku untuk sesi ini dan
+            hilang begitu halaman dimuat ulang. Dataset penelitian tetap 90
+            destinasi dan 30 akomodasi, supaya angka pada laporan tetap dapat
+            diulang. Jarak dan waktu tempuhnya ditaksir dari koordinat, bukan
+            dari jaringan jalan OpenRouteService.
+          </p>
+          <div class="dua-kolom">
             <div>
-              <label class="label-kecil">Metode</label>
-              <select id="metode" class="kolom">
-                <option value="pso" selected>Particle Swarm Optimization</option>
-                <option value="cws">Clarke-Wright Savings</option>
-                <option value="banding">Bandingkan keduanya</option>
-              </select>
+              <label class="label-kecil">Nama</label>
+              <input type="text" id="td-nama" class="kolom" placeholder="Nama tempat">
             </div>
             <div>
-              <label class="label-kecil">Nomor pengguna</label>
-              <input type="number" id="pengguna" value="42" min="1" max="9999" class="kolom">
-              <p class="bantu">Persamaan (3.6): nomor pengguna dipakai sebagai seed,
-                sehingga pengguna yang sama selalu memperoleh rencana yang sama.</p>
+              <label class="label-kecil">Kota</label>
+              <select id="td-kota" class="kolom"></select>
             </div>
           </div>
           <div class="dua-kolom">
             <div>
-              <label class="label-kecil">Profil bobot</label>
-              <select id="profil" class="kolom"></select>
-              <p class="bantu">Bawaannya menjalankan ketiganya. Satu profil hanya
-                dipakai ketika menguji, karena hasilnya tidak dapat dibandingkan
-                antar profil.</p>
+              <label class="label-kecil">Kategori</label>
+              <select id="td-kategori" class="kolom"></select>
             </div>
-            <div></div>
+            <div>
+              <label class="label-kecil">Sifat lokasi</label>
+              <select id="td-sifat" class="kolom">
+                <option value="outdoor">Luar ruang</option>
+                <option value="mixed" selected>Campuran</option>
+                <option value="indoor">Dalam ruang</option>
+              </select>
+            </div>
+          </div>
+          <div class="dua-kolom">
+            <div>
+              <label class="label-kecil">Lintang</label>
+              <input type="number" id="td-lat" class="kolom" step="0.0001" placeholder="-6.9900">
+            </div>
+            <div>
+              <label class="label-kecil">Bujur</label>
+              <input type="number" id="td-lon" class="kolom" step="0.0001" placeholder="110.4200">
+            </div>
+          </div>
+          <div class="dua-kolom">
+            <div>
+              <label class="label-kecil">Harga tiket (Rp)</label>
+              <input type="number" id="td-tiket" class="kolom" min="0" step="1000" value="0">
+            </div>
+            <div>
+              <label class="label-kecil">Durasi kunjungan (menit)</label>
+              <input type="number" id="td-durasi" class="kolom" min="15" step="15" value="60">
+            </div>
+          </div>
+          <div class="dua-kolom">
+            <div>
+              <label class="label-kecil">Skor mutu (0 sampai 10)</label>
+              <input type="number" id="td-skor" class="kolom" min="0" max="10" step="0.1" value="7.5">
+            </div>
+            <div>
+              <label class="label-kecil">Jam operasional</label>
+              <input type="text" id="td-jam" class="kolom" placeholder="Mo-Su 08:00-17:00">
+            </div>
+          </div>
+          <button type="button" id="td-tambah" class="tombol-garis"
+                  style="margin-top:12px">Tambahkan</button>
+          <div id="td-daftar" class="kendali-aktif" style="margin-top:12px"></div>
+        </details>
+
+        <details class="kartu-blok lanjutan">
+          <summary>Pilihan lanjutan</summary>
+          <div class="dua-kolom" style="margin-top:14px">
+            <div>
+              <label class="label-kecil">Seed</label>
+              <input type="number" id="seed" min="1" max="2147483646" class="kolom"
+                     placeholder="kosongkan untuk rencana baru">
+              <p class="bantu">Dikosongkan, seed diundi dari jam sehingga tiap
+                permintaan menghasilkan rencana yang berbeda. Seed yang terpakai
+                ditampilkan pada hasil, dan mengisikannya kembali di sini akan
+                memanggil ulang rencana yang sama persis.</p>
+            </div>
+            <div>
+              <label class="label-kecil">Nomor pengguna</label>
+              <input type="number" id="pengguna" min="1" max="9999" class="kolom"
+                     placeholder="boleh dikosongkan">
+              <p class="bantu">Persamaan (3.6): bila diisi dan kotak seed kosong,
+                nomor pengguna dipakai sebagai seed sehingga pengguna yang sama
+                selalu memperoleh rencana yang sama.</p>
+            </div>
           </div>
         </details>
 
@@ -194,6 +272,25 @@
           <button type="submit" class="tombol-hitam penuh" id="tombol-jalan">
             Buat Itinerary Sekarang &rarr;
           </button>
+          <!-- Metode dipilih tepat di bawah tombol, seperti pemilih model pada
+               aplikasi percakapan: bawaannya PSO, dan setiap pilihan disertai
+               keterangan tentang apa yang ditukar, ketelitian atau kecepatan. -->
+          <div class="pilih-metode">
+            <label class="label-kecil" for="metode">Metode pencarian</label>
+            <select id="metode" class="kolom">
+              <option value="pso" selected>PSO &middot; teliti (bawaan)</option>
+              <option value="cws">CWS &middot; cepat</option>
+              <option value="banding">Bandingkan PSO dan CWS</option>
+            </select>
+            <p class="bantu" id="metode-ket"></p>
+            <!-- Profil yang disusun dipilih di sini. Bawaannya ketiganya,
+                 sesuai Subbab 3.1.3. Setiap profil disusun tersendiri,
+                 sehingga perkiraan waktunya bertambah untuk tiap profil. -->
+            <span class="label-kecil" style="margin-top:14px">Profil yang disusun</span>
+            <div class="profil-pilih" id="pilih-profil"></div>
+            <p class="bantu"><a href="#" data-pindah="profil">Apa beda ketiga profil?</a></p>
+            <p class="perkiraan-ket" id="perkiraan-ket"></p>
+          </div>
           <p class="bantu tengah" id="keterangan-dataset"></p>
         </div>
       </aside>
@@ -212,6 +309,7 @@
       <li data-tahap="optimasi">Menjalankan optimasi</li>
       <li data-tahap="selesai">Menyusun jadwal</li>
     </ol>
+    <p class="perkiraan-ket tengah" id="proses-waktu"></p>
     <p class="bantu tengah">
       Pencarian berjalan di peladen. Halaman ini menanyakan kemajuannya setiap detik.
     </p>
@@ -268,6 +366,49 @@
       <div id="teknis-isi"></div>
     </details>
 
+  </div>
+</section>
+
+<!-- ======================================================= PROFIL BOBOT -->
+<!-- Penjelasan ketiga profil bagi pengguna. Isinya mengikuti Subbab 3.1.3
+     (arti tiap profil) dan Tabel 4.1 serta Subbab 4.2.3.3 (contoh angka).
+     Nilai bobot dan perkiraan waktu diisi dari peladen, bukan diketik di sini. -->
+<section id="layar-profil" class="layar sembunyi">
+  <div class="bungkus profil-bungkus">
+    <h1 class="judul-halaman rapat">Apa arti ketiga profil?</h1>
+    <p class="hasil-sub">Hemat, Seimbang, dan Maksimal Pengalaman adalah tiga cara menilai rencana.</p>
+
+    <div class="kartu-blok">
+      <p class="rapat-atas">Setiap rencana dinilai dari empat hal sekaligus: <b>mutu destinasi</b>,
+        <b>mutu akomodasi</b>, <b>biaya akomodasi</b>, dan <b>biaya transportasi</b>.
+        Profil menentukan seberapa besar perhatian yang diberikan pada masing-masing hal.
+        Ketiga profil memakai data, batasan, dan anggaran yang sama, dan hanya berbeda
+        pada bobotnya. Karena itu setiap profil menghasilkan rencana yang berbeda, dan
+        kamu tinggal memilih yang paling cocok.</p>
+    </div>
+
+    <div class="profil-jelas" id="profil-jelas"></div>
+
+    <div class="kartu-blok">
+      <h2 class="blok-judul">Cara membandingkan hasilnya</h2>
+      <ul class="daftar-jelas">
+        <li>Bandingkan lewat <b>skor total</b> dan <b>biaya total</b> pada kartu profil di
+          halaman hasil. Tanda <i>skor tertinggi</i> dan <i>biaya termurah</i> membantu memilih.</li>
+        <li>Angka besar pada kartu profil adalah nilai objektif. Angka itu hanya bermakna
+          di dalam profilnya sendiri dan tidak dapat dibandingkan antarprofil, sebab
+          setiap profil menilai dengan bobot yang berbeda.</li>
+        <li>Anggaran adalah batas yang sama bagi ketiga profil. Maksimal Pengalaman tidak
+          melampaui anggaranmu, hanya lebih rela memakainya untuk tempat yang lebih baik.</li>
+        <li>Setiap profil disusun tersendiri, sehingga memilih lebih sedikit profil
+          mempersingkat proses. Perkiraan waktunya tampil di bawah tombol
+          Buat Itinerary Sekarang.</li>
+      </ul>
+      <p class="bantu">Bobot di atas adalah &lambda;1 sampai &lambda;4 pada fungsi objektif,
+        Persamaan (2.1). Contoh angka diambil dari pengujian pada Tabel 4.1: perjalanan
+        3 hari di dua kota dengan anggaran Rp3.000.000, rata-rata sepuluh seed, metode PSO.</p>
+    </div>
+
+    <button class="tombol-hitam" data-pindah="rencana">Kembali ke formulir</button>
   </div>
 </section>
 

@@ -46,33 +46,38 @@ import model as M
 
 
 # -- pengaturan --
-# Disapu penyetelan.py Percobaan A, dataset penuh, 10 seed per konfigurasi.
-# Satu faktor pada satu waktu di sekitar nilai di bawah ini.
+# Dituning penyetelan.py Percobaan A, dataset penuh, 10 seed per konfigurasi,
+# satu faktor pada satu waktu. Keempat nilai di bawah ini adalah nilai terbaik
+# yang terukur pada tuning tersebut, dan diadopsi apa adanya. Waktu komputasi
+# sengaja tidak dijadikan pertimbangan.
 #
-# Jumlah partikel adalah satu-satunya yang pengaruhnya nyata. Polanya monoton
-# 15 -> 0,334006, 20 -> 0,331535, 30 -> 0,328043, 50 -> 0,320288, lalu naik
-# lagi pada 80 -> 0,322318. Uji berpasangan pada sepuluh seed yang sama
-# memberi 50 partikel unggul pada 8 dari 10 seed, perbaikan rata 2,36 persen,
-# t = -2,50 terhadap ambang 2,26. Tipis tetapi searah, dan simpangan bakunya
-# ikut mengecil dari 0,008 ke 0,005.
+# Nilai terbaik beserta Z rata-ratanya:
+#     inersia 0,72          0,319977
+#     c1 0,9 dan c2 2,0     0,317736
+#     80 partikel           0,316761
+#     120 iterasi           0,319116
 #
-# Tetap dipakai 30, bukan 50, karena ongkos waktunya 9,4 detik lawan 5,2 detik.
-# Aplikasi web menjalankan tiga profil pada satu permintaan, sehingga pilihan
-# itu berarti menunggu 28 detik alih-alih 16 detik untuk perbaikan 2,36 persen.
-# Angka 50 tetap dilaporkan pada Bab IV sebagai nilai terbaik yang terukur.
-JUMLAH_PARTIKEL = 30
-
-# Tiga tetapan berikut disapu pada rentang yang sama dan selisih antarnilainya
-# 0,0005 sampai 0,003, sementara simpangan baku antar seed 0,007. Jadi tidak
-# ada nilai yang terbukti lebih baik; seluruhnya tenggelam dalam derau.
-# Nilai di bawah ini dipertahankan sebagai nilai lazim pada pustaka PSO.
+# Perlu dinyatakan terbuka: tuningnya mengubah satu faktor pada satu waktu,
+# sehingga kombinasi keempat nilai ini belum pernah diuji sebagai satu kesatuan
+# pada tuning itu. Seluruh percobaan Bab IV sesudahnya dijalankan dengan
+# kombinasi ini, jadi tabel-tabel itulah pengukuran atas kombinasinya.
 #
-# Iterasi hampir tidak berpengaruh karena SABAR menghentikan lebih dulu:
-# pada batas 120 hanya 75,8 iterasi yang benar-benar terpakai.
-MAKS_ITERASI = 60
+# Uji berpasangan terhadap nilai lama, 10 seed yang sama, ambang t 2,262:
+#     80 lawan 30 partikel     30 node -0,41%  5/10  t +0,402  tidak signifikan
+#                              60 node +2,05%  8/10  t -3,048  SIGNIFIKAN
+#                             120 node +1,01%  6/10  t -1,985  tidak signifikan
+#     120 lawan 60 iterasi     tidak signifikan pada ketiga ukuran; pada 30 node
+#                              hasilnya identik, sebab SABAR menghentikan
+#                              pencarian jauh sebelum iterasi ke-60
+#     c1c2 0,9/2,0 lawan 1,45  tidak signifikan pada ketiga ukuran
+#
+# Jadi hanya jumlah partikel yang punya bukti, dan itu pun hanya pada 60 node.
+# Ketiga nilai lain diadopsi karena terbaik terukur, bukan karena terbukti.
+JUMLAH_PARTIKEL = 80
+MAKS_ITERASI = 120
 INERSIA = 0.72
-C1 = 1.45
-C2 = 1.45
+C1 = 0.9
+C2 = 2.0
 SEED = 42
 
 
@@ -89,6 +94,25 @@ def seed_pengguna(nomor):
     if nomor < 1:
         raise ValueError(f"Nomor pengguna harus bilangan bulat positif: {nomor}")
     return nomor
+
+
+def seed_waktu():
+    """Seed diundi dari jam, dipakai bila pengguna tidak menentukannya.
+
+    Alasannya seed yang tetap membuat satu pengguna menerima itinerary yang
+    sama persis setiap kali meminta, sehingga aplikasinya terasa tidak
+    menanggapi apa pun sampai datanya berubah. Dengan seed dari jam, tiap
+    permintaan menjelajahi titik awal yang berbeda dan menghasilkan rencana
+    alternatif.
+
+    Resolusinya mikrodetik, bukan detik, supaya dua permintaan yang masuk
+    pada detik yang sama tidak berbagi seed.
+
+    Seed yang terpakai selalu dilaporkan kembali ke pemanggil. Tanpa itu
+    hasil yang bagus tidak dapat dipanggil ulang, dan sifat dapat-diulang
+    yang menjadi syarat percobaan Bab IV akan hilang.
+    """
+    return int(time.time() * 1_000_000) % (2 ** 31 - 1)
 # Rentang pengundian kecepatan awal. Bukan pemotongan: (2.21) dan
 # (2.22) tidak dibatasi, sesuai naskah.
 BATAS_KECEPATAN = (-0.25, 0.25)
@@ -221,7 +245,7 @@ def _panjang_rute(data, urutan):
 
 
 def terjemahkan(data, posisi, anggaran, kunci=None, tolak=None,
-                minimum_kategori=None, kategori_wajib=None):
+                minimum_kategori=None, kategori_wajib=None, maksimum_kategori=None):
     """Kunci partikel jadi itinerary lengkap, lalu diperbaiki.
 
     Perbaikan dulu baru penilaian. Menilai solusi mentah akan menghukum partikel
@@ -255,6 +279,11 @@ def terjemahkan(data, posisi, anggaran, kunci=None, tolak=None,
 
     isi_hari = {d: [] for d in data["D"]}
 
+    # Batas maksimum kategori dihitung atas seluruh itinerary, lintas kota.
+    # Destinasi terkunci sudah dihitung sejak awal, sebab bagaimanapun akan
+    # dipaksa masuk oleh _perbaiki_kunci, sehingga tempatnya dicadangkan.
+    jumlah_kat = M.jumlah_kategori(data, [i for i in kunci if i in data["tau"]])
+
     def sisa_waktu(d):
         if not isi_hari[d]:
             return M.BETA
@@ -267,6 +296,9 @@ def terjemahkan(data, posisi, anggaran, kunci=None, tolak=None,
             key=prioritas,
         )
         for i in kandidat:
+            if i not in kunci and not M.muat_maksimum(data, jumlah_kat, [i],
+                                                      maksimum_kategori):
+                continue
             # hari dengan sisa waktu terbanyak dicoba lebih dulu, supaya muatan merata
             for d in sorted(daftar_hari, key=lambda x: -sisa_waktu(x)):
                 calon = M.rute_tetangga_terdekat(data, hotel[d], hotel[M.malam_akhir(d, m)],
@@ -275,6 +307,9 @@ def terjemahkan(data, posisi, anggaran, kunci=None, tolak=None,
                 if selesai - M.T_MULAI > M.BETA or langgar:
                     continue
                 isi_hari[d].append(i)
+                if i not in kunci:
+                    kat = node[i]["kategori"]
+                    jumlah_kat[kat] = jumlah_kat.get(kat, 0) + 1
                 break
 
     for d in data["D"]:
@@ -367,7 +402,8 @@ def jalankan_pso(data, anggaran, bobot, kunci=None, tolak=None,
                  minimum_kategori=None, kategori_wajib=None,
                  jumlah_partikel=JUMLAH_PARTIKEL, maks_iterasi=MAKS_ITERASI,
                  seed=SEED, cetak=False, kabar=None,
-                 inersia=INERSIA, c1=C1, c2=C2, bobot_penalti=None):
+                 inersia=INERSIA, c1=C1, c2=C2, bobot_penalti=None,
+                 maksimum_kategori=None):
     """Menjalankan PSO.
 
     kabar(iterasi, maks, gbest) dipanggil tiap iterasi kalau diberikan. Dipakai
@@ -394,9 +430,9 @@ def jalankan_pso(data, anggaran, bobot, kunci=None, tolak=None,
     for iterasi in range(maks_iterasi):
         for p in partikel:
             solusi = terjemahkan(data, p["posisi"], anggaran, kunci, tolak,
-                                 minimum_kategori, kategori_wajib)
+                                 minimum_kategori, kategori_wajib, maksimum_kategori)
             hasil = M.fitness(data, solusi, anggaran, bobot, minimum_kategori,
-                              kategori_wajib, bobot_penalti)
+                              kategori_wajib, bobot_penalti, maksimum_kategori)
             F = hasil["F"]
             if F < p["pbest_fitness"]:
                 p["pbest_fitness"] = F

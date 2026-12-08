@@ -17,7 +17,7 @@ Representasi solusi:
 
 Persamaan yang diterapkan di berkas ini:
     (2.1), (2.1a) sampai (2.1h)  fungsi objektif ternormalkan min-max
-    (2.7a)                       cakupan kategori
+    (2.7a)                       cakupan kategori, beserta batas maksimumnya
     (2.7b)                       cakupan kota
     (2.11), (2.11a)              malam tempat rute harian berakhir
     (2.12)                       kuota waktu aktivitas harian
@@ -42,6 +42,59 @@ T_SELESAI = dataset.JAM_SELESAI_AKTIVITAS * 60
 # batas harian kedua di luar jendelanya sendiri. Pengguna tetap dapat
 # mempersempitnya lewat atur_waktu.
 BETA = float(T_SELESAI - T_MULAI)
+
+# Jendela istirahat makan, dalam menit sejak tengah malam. Tidak ada kunjungan
+# yang boleh bertindih dengan keduanya, sehingga hari terbagi menjadi ruas-ruas
+# terpisah. Perjalanan tetap boleh berlangsung selama istirahat; yang dilarang
+# hanya kunjungannya.
+#
+# 11.30 sampai 13.00 mencakup makan siang sekaligus ibadah salat Zuhur dan
+# salat Jumat. 18.00 sampai 19.30 mencakup makan malam dan salat Magrib.
+#
+# Menyisipkan istirahat jarang dilakukan pada literatur Tourist Trip Design
+# Problem. Tinjauan sistematis Ruiz-Meza dan Montoya-Torres mencatat hanya
+# 1,44 persen penelitian yang memuatnya, dan proyek eCOMPASS menyatakan
+# penyusun itinerary yang ada umumnya hanya mempertimbangkan kunjungan ke
+# atraksi tanpa memperhitungkan kebutuhan istirahat.
+ISTIRAHAT = [(11 * 60 + 30, 13 * 60), (18 * 60, 19 * 60 + 30)]
+
+
+def ruas_aktivitas(istirahat=None, mulai=None, selesai=None):
+    """Ruas waktu yang tersisa pada satu hari sesudah istirahat dipotong.
+
+    Dipakai MILP, yang memerlukan ruasnya secara tersurat sebagai jendela
+    waktu majemuk. Heuristiknya tidak memerlukannya sebab jadwal_hari
+    menggeser jamnya langsung.
+    """
+    istirahat = ISTIRAHAT if istirahat is None else istirahat
+    mulai = T_MULAI if mulai is None else mulai
+    selesai = T_SELESAI if selesai is None else selesai
+    ruas, batas = [], float(mulai)
+    for awal, akhir in sorted(istirahat):
+        if awal > batas:
+            ruas.append((batas, float(min(awal, selesai))))
+        batas = max(batas, float(akhir))
+        if batas >= selesai:
+            break
+    if batas < selesai:
+        ruas.append((batas, float(selesai)))
+    return [(a, b) for a, b in ruas if b > a]
+
+
+def _geser_lewat_istirahat(mulai, lama):
+    """Menggeser jam mulai kunjungan supaya tidak bertindih jendela istirahat.
+
+    Diulang sampai mantap, sebab menggeser melewati satu jendela dapat
+    mendaratkan kunjungannya pada jendela berikutnya.
+    """
+    berubah = True
+    while berubah:
+        berubah = False
+        for awal, akhir in ISTIRAHAT:
+            if mulai < akhir and mulai + lama > awal:
+                mulai = float(akhir)
+                berubah = True
+    return mulai
 
 
 def atur_waktu(beta=None, jam_mulai=None, jam_selesai=None):
@@ -153,6 +206,11 @@ def jadwal_hari(data, urutan, d):
 
     Urutan sudah memuat hotel di awal dan akhir. Tiba sebelum jam buka berarti
     menunggu, dan waktu tunggunya ikut dihitung sebagai pemakaian kuota hari.
+
+    Kunjungan yang akan bertindih jendela istirahat digeser ke sesudahnya.
+    Perjalanan tetap boleh berlangsung selama istirahat; yang dilarang hanya
+    kunjungannya, sehingga waktu menunggu istirahat selesai berfungsi sebagai
+    waktu makan itu sendiri.
     """
     t_mat, tau, jam = data["t"], data["tau"], data["jam"]
     sekarang = float(T_MULAI)
@@ -166,6 +224,8 @@ def jadwal_hari(data, urutan, d):
             buka, tutup = jam[v]
             if sekarang < buka:
                 sekarang = float(buka)        # menunggu sampai buka
+            # Hanya menggeser maju, jadi syarat jam buka di atas tetap aman.
+            sekarang = _geser_lewat_istirahat(sekarang, tau[v])
             tiba[v, d] = sekarang
             if sekarang + tau[v] > tutup + TOLERANSI:
                 langgar_jam += 1
@@ -220,8 +280,13 @@ def komponen_objektif(data, solusi):
 def batas_komponen(data, anggaran=None):
     """Batas tiap suku objektif, Persamaan (2.1b) sampai (2.1h).
 
-    Diturunkan dari isi dataset dan jumlah hari, bukan dari hasil optimasi, jadi
-    nilainya tetap dan bisa ditulis sebagai konstanta di laporan.
+    Diturunkan dari isi dataset dan jumlah hari, bukan dari hasil optimasi.
+    Selama koreksi cuaca mati nilainya tetap dan boleh ditulis sebagai konstanta
+    di laporan. Begitu koreksi cuaca dinyalakan batas bawah L_P ikut bergeser,
+    sebab dihitung dari skor yang sudah dikoreksi Persamaan (2.2), sehingga
+    bergantung pada tanggal keberangkatan. Akibatnya Z pada switch cuaca mati
+    dan Z pada switch cuaca menyala tidak diukur dengan penggaris yang sama dan
+    tidak boleh dibandingkan langsung; yang sebanding adalah susunan solusinya.
 
         L_P : terkecil bila setiap destinasi dikunjungi pada hari terbaiknya,
               terbesar bila tidak satu pun destinasi dipilih
@@ -293,7 +358,7 @@ def nilai_objektif(data, solusi, anggaran, bobot):
 
     Tiap suku 0..1 dan jumlah bobot 1, jadi Z juga 0..1.
 
-    Lambda di sini bobot kepentingan pengguna, bukan pengali penyetara satuan;
+    Lambda di sini bobot kepentingan pengguna, bukan pengali penyetara satuan, sebab
     penyetaraan satuan sudah dikerjakan normalisasi.
     """
     periksa_bobot(bobot)
@@ -307,7 +372,8 @@ def nilai_objektif(data, solusi, anggaran, bobot):
 
 
 # -- penalti (2.20) --
-def hitung_penalti(data, solusi, anggaran, minimum_kategori=None, kategori_wajib=None):
+def hitung_penalti(data, solusi, anggaran, minimum_kategori=None, kategori_wajib=None,
+                   maksimum_kategori=None):
     """Menghitung keenam jenis pelanggaran pada Persamaan (2.20)."""
     P, D = data["P"], data["D"]
     node, f, tau = data["node"], data["f"], data["tau"]
@@ -367,6 +433,18 @@ def hitung_penalti(data, solusi, anggaran, minimum_kategori=None, kategori_wajib
                 langgar_kategori += butuh - ada
                 pesan.append(f"Kategori {kat} baru terwakili {ada} dari {butuh}.")
 
+    # Batas maksimum kategori, pasangan dari (2.7a). Pengguna dapat membatasi
+    # sebuah kategori supaya itinerary tidak didominasi satu jenis destinasi,
+    # misalnya rumah ibadah yang banyak berskor tinggi dan bertiket gratis.
+    # Kelebihannya dihitung ke N_kategori yang sama, sehingga bobotnya tetap
+    # lambda9 dan Persamaan (2.20) tidak memperoleh suku baru. Tanpa batas
+    # maksimum, perhitungan ini tidak berjalan sama sekali.
+    for kat, maks in (maksimum_kategori or {}).items():
+        ada = sum(1 for i in terpilih if node[i]["kategori"] == kat)
+        if ada > maks:
+            langgar_kategori += ada - maks
+            pesan.append(f"Kategori {kat} terisi {ada}, melebihi batas maksimum {maks}.")
+
     # Cakupan kota, Persamaan (2.7b). Yang dihitung hanya destinasi; akomodasi
     # tidak membuat sebuah kota dianggap terkunjungi, karena menginap bukan
     # berwisata.
@@ -390,7 +468,7 @@ def hitung_penalti(data, solusi, anggaran, minimum_kategori=None, kategori_wajib
 
 
 def fitness(data, solusi, anggaran, bobot, minimum_kategori=None, kategori_wajib=None,
-            bobot_penalti=None):
+            bobot_penalti=None, maksimum_kategori=None):
     """Persamaan (2.20). Nilai objektif ditambah seluruh penalti.
 
     Penting: pelampauan anggaran dibagi anggaran dulu. Tanpa itu sukunya bersatuan
@@ -398,7 +476,8 @@ def fitness(data, solusi, anggaran, bobot, minimum_kategori=None, kategori_wajib
     """
     bp = bobot_penalti or BOBOT_PENALTI
     k = nilai_objektif(data, solusi, anggaran, bobot)
-    pen = hitung_penalti(data, solusi, anggaran, minimum_kategori, kategori_wajib)
+    pen = hitung_penalti(data, solusi, anggaran, minimum_kategori, kategori_wajib,
+                         maksimum_kategori)
 
     F = (
         k["Z"]
@@ -643,6 +722,34 @@ def pangkas_sampai_anggaran(data, solusi, anggaran):
     # harinya masih penuh bisa jadi layak sesudah destinasi berkurang.
     if hitung_penalti(data, solusi, anggaran)["lebih_anggaran"] > TOLERANSI:
         ganti_akomodasi_lebih_murah(data, solusi, anggaran)
+
+
+def jumlah_kategori(data, daftar):
+    """Banyaknya destinasi tiap kategori pada sebuah daftar node."""
+    node, tau = data["node"], data["tau"]
+    hitung = {}
+    for i in daftar:
+        if i in tau:
+            k = node[i]["kategori"]
+            hitung[k] = hitung.get(k, 0) + 1
+    return hitung
+
+
+def muat_maksimum(data, hitung, tambahan, maksimum_kategori):
+    """Apakah destinasi pada tambahan masih muat di bawah batas maksimum kategori.
+
+    hitung adalah jumlah per kategori yang sudah terisi. Tanpa batas maksimum
+    jawabannya selalu ya, sehingga pemanggil tidak berubah perilakunya.
+    """
+    if not maksimum_kategori:
+        return True
+    baru = dict(hitung)
+    for i in tambahan:
+        k = data["node"][i]["kategori"]
+        baru[k] = baru.get(k, 0) + 1
+        if k in maksimum_kategori and baru[k] > maksimum_kategori[k]:
+            return False
+    return True
 
 
 def penuhi_kategori(data, solusi, minimum_kategori, kategori_wajib, kota_hari):

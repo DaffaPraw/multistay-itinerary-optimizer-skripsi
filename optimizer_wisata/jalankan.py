@@ -40,7 +40,11 @@ SEED = 42
 # Kuota aktivitas harian untuk skenario skripsi, dalam menit. Naskah
 # menyebut angka ini sebagai setelan percobaan, jadi dipatok di sini dan
 # tidak diambil dari nilai bawaan model.py, yang seluruh lebar jendela.
-BETA_SKENARIO = 600.0
+# Kuota waktu aktivitas harian untuk skenario skripsi, dalam menit.
+# Disamakan dengan lebar jendela aktivitas 08.00 sampai 20.00, sehingga
+# hari berakhir paling lambat pukul 20.00 dan ketiga metode dibatasi hal
+# yang sama. Waktu istirahat makan ikut terhitung di dalamnya.
+BETA_SKENARIO = 720.0
 # Batas waktu MILP pada dataset penuh. Pada subset 12 destinasi Gurobi sudah
 # memerlukan 82 detik untuk membuktikan optimalitas; pada 90 destinasi jumlah
 # variabel arc melonjak dari 768 ke 43.200, jadi batasnya diberi jauh lebih

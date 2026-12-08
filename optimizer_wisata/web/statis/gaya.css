@@ -125,7 +125,7 @@ body {
 .pita-angka div { text-align: center; }
 /* ---------------------------------------------------------------- halaman */
 .layar { padding-bottom: 60px; }
-#layar-rencana, #layar-hasil, #layar-proses, #layar-galat { padding-top: 34px; }
+#layar-rencana, #layar-hasil, #layar-proses, #layar-galat, #layar-profil { padding-top: 34px; }
 .judul-halaman {
   margin: 0 0 26px;
   font-size: 34px; font-weight: 800; letter-spacing: -0.03em;
@@ -191,10 +191,16 @@ body {
 }
 .cacah:hover { background: var(--krem-tua); color: var(--tinta); }
 /* ------------------------------------------------- rencana: tata letak */
-.rencana-tata { display: grid; grid-template-columns: 1fr 340px; gap: 22px; align-items: start; }
+.rencana-tata { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
 @media (max-width: 960px) { .rencana-tata { grid-template-columns: 1fr; } }
-.rencana-kanan { position: sticky; top: 92px; }
-@media (max-width: 960px) { .rencana-kanan { position: static; } }
+/* Kartu ringkasan lebih tinggi daripada layar sejak pemilih metode dan profil
+   berada di bawah tombol, jadi ia digulir sendiri agar bagian bawahnya tetap
+   terjangkau selama melekat. */
+.rencana-kanan {
+  position: sticky; top: 92px;
+  max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain;
+}
+@media (max-width: 960px) { .rencana-kanan { position: static; max-height: none; overflow: visible; } }
 
 .pilih-kota { display: grid; gap: 9px; }
 .pilih-kota label {
@@ -208,8 +214,12 @@ body {
 }
 .pilih-kota input { accent-color: var(--cokelat); width: 16px; height: 16px; }
 
-.kategori-kisi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-@media (max-width: 620px) { .kategori-kisi { grid-template-columns: 1fr; } }
+/* Baris kategori memuat Min. dan Maks., sehingga dua kolom hanya muat pada
+   layar lebar. Di bawah itu satu kolom, dan isi baris boleh turun ke baris
+   berikutnya alih-alih mendorong kartu ringkasan keluar layar. */
+.kategori-kisi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+@media (max-width: 1180px) and (min-width: 961px) { .kategori-kisi { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .kategori-kisi { grid-template-columns: 1fr; } }
 .pilihan-centang {
   display: flex; align-items: center; gap: 9px;
   margin-top: 14px; padding: 9px 11px;
@@ -224,7 +234,7 @@ body {
 }
 
 .kategori-item {
-  display: flex; align-items: center; gap: 9px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
   padding: 9px 11px;
   border: 1px solid var(--garis); border-radius: var(--bulat-kecil);
   font-size: 13.5px;
@@ -233,8 +243,49 @@ body {
   border-color: var(--cokelat); background: var(--krem);
 }
 .kategori-item input[type="checkbox"] { accent-color: var(--cokelat); width: 16px; height: 16px; }
-.kategori-item .nama-kat { flex: 1; min-width: 0; }
+.kategori-item .nama-kat { flex: 1 1 70px; min-width: 0; }
+/* Min. dan Maks. selalu satu baris bersama labelnya. Bila kartu terlalu sempit,
+   keduanya turun ke baris berikutnya sebagai satu kelompok. */
+.kat-batas { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; margin-left: auto; }
 .kategori-item .min-label { font-size: 11px; color: var(--tinta-samar); }
+.kat-maks {
+  width: 42px; height: 28px; padding: 0 4px;
+  border: 1px solid var(--garis); border-radius: 7px; background: var(--kertas);
+  font: inherit; font-size: 13px; text-align: center; color: var(--tinta);
+  -moz-appearance: textfield;
+}
+.kat-maks::-webkit-outer-spin-button,
+.kat-maks::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.kat-maks:not(:placeholder-shown) { border-color: var(--cokelat); }
+.pilih-metode { margin-top: 14px; }
+.pilih-metode select { margin-top: 4px; font-size: 13.5px; padding-left: 10px; padding-right: 8px; }
+.pilih-metode a, .daftar-jelas a { color: var(--cokelat-tua); }
+.waktu-profil { font-weight: 500; color: var(--tinta-lembut); }
+.perkiraan-ket { margin: 10px 0 0; font-size: 12.5px; font-weight: 600; color: var(--cokelat-tua); line-height: 1.5; }
+.perkiraan-ket.tengah { text-align: center; }
+
+/* ------------------------------------------------- halaman profil bobot */
+.profil-bungkus { max-width: 980px; padding-bottom: 40px; }
+.profil-bungkus .hasil-sub { margin-bottom: 22px; }
+.rapat-atas { margin-top: 0; }
+.profil-jelas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 18px; }
+@media (max-width: 900px) { .profil-jelas { grid-template-columns: 1fr; } }
+.profil-jelas-kartu { margin-bottom: 0; }
+.profil-jelas-kartu .blok-judul { margin-bottom: 4px; }
+.profil-jelas-kartu p { font-size: 13.5px; }
+.profil-inti { margin: 0 0 12px; font-weight: 600; color: var(--cokelat-tua); }
+.bobot-ringkas { margin-bottom: 8px; font-size: 12.5px; font-weight: 700; }
+.bobot-baris {
+  display: grid; grid-template-columns: 118px 1fr 36px; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--tinta-lembut); margin-bottom: 5px;
+}
+.bobot-baris .angka { text-align: right; font-weight: 600; color: var(--tinta); }
+.bobot-batang { height: 7px; background: var(--garis-tipis); border-radius: 999px; overflow: hidden; }
+.bobot-batang span { display: block; height: 100%; border-radius: 999px; }
+.bobot-batang .mutu { background: var(--cokelat); }
+.bobot-batang .biaya { background: var(--gelap); }
+.daftar-jelas { margin: 0; padding-left: 20px; font-size: 14px; }
+.daftar-jelas li { margin-bottom: 8px; }
 .mini-cacah { display: flex; align-items: center; border: 1px solid var(--garis); border-radius: 7px; background: var(--kertas); }
 .mini-cacah button {
   width: 24px; height: 26px; padding: 0;
@@ -473,6 +524,9 @@ body {
   padding: 5px 14px; font-size: 12px; color: var(--tinta-lembut);
   background: var(--kertas); border: 1px solid var(--garis); border-radius: 999px;
 }
+.ruas.jeda span {
+  background: var(--krem-tua); border-color: #e4d5c5; color: var(--cokelat-tua);
+}
 .ruas.antarkota span {
   background: var(--krem-tua); border-color: #e4d5c5; color: var(--cokelat-tua); font-weight: 600;
 }
@@ -505,3 +559,54 @@ body {
   border-top: 1px solid var(--garis);
   font-size: 12.5px; color: var(--tinta-samar);
 }
+
+/* --- jenis kendaraan --- */
+.kendaraan-kisi { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.pilihan-radio {
+  display: flex; align-items: flex-start; gap: 8px; flex: 1; min-width: 180px;
+  padding: 10px 12px; border: 1px solid var(--garis); border-radius: 10px;
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.pilihan-radio:hover { border-color: var(--cokelat); }
+.pilihan-radio:has(input:checked) { border-color: var(--gelap); background: var(--krem); }
+.pilihan-radio input { margin-top: 3px; }
+.pilihan-radio strong { display: block; font-size: 14px; }
+.pilihan-radio small { display: block; font-size: 12px; color: #6b6b6b; margin-top: 2px; }
+
+/* --- keterangan satu jalan optimasi --- */
+.panel-jalan {
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 16px;
+  border: 1px solid var(--garis); border-radius: 10px; background: var(--krem);
+  font-size: 13px;
+}
+.panel-jalan small { display: block; color: #6b6b6b; font-size: 11.5px; }
+.panel-jalan button { margin-left: auto; }
+
+/* --- kendali kunci dan tolak yang sedang aktif --- */
+.kendali-aktif { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; margin: 4px 0 10px; }
+.cip-kendali {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px; border-radius: 999px; font-size: 12.5px;
+  background: rgba(255,255,255,.14); color: #fff;
+}
+.cip-kendali.tolak { background: rgba(190,60,60,.5); }
+.cip-kendali button {
+  border: 0; background: rgba(0,0,0,.25); color: #fff; cursor: pointer;
+  width: 18px; height: 18px; border-radius: 50%; line-height: 1; font-size: 13px;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.cip-kendali button:hover { background: rgba(0,0,0,.45); }
+
+/* Daftar destinasi tambahan duduk di atas panel terang, sedangkan
+   .cip-kendali dirancang untuk panel gelap sehingga tulisannya putih.
+   Akibatnya nama destinasi yang baru ditambahkan tidak terbaca sama sekali,
+   hanya tombol hapusnya yang tampak. Warnanya ditimpa untuk wadah ini saja,
+   supaya cip pada panel gelap lain tidak ikut berubah. */
+#td-daftar .cip-kendali {
+  background: rgba(0,0,0,.06); color: #2b2b2b;
+}
+#td-daftar .cip-kendali button {
+  background: rgba(0,0,0,.22); color: #fff;
+}
+#td-daftar .cip-kendali button:hover { background: rgba(0,0,0,.42); }

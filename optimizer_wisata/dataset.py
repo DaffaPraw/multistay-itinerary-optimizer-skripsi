@@ -106,7 +106,7 @@ def kategori_pengguna(kategori_sumber):
 # Persamaan (2.2). Kepekaan cuaca menurut sifat lokasi.
 GAMMA = {"indoor": 0.0, "mixed": 0.5, "campuran": 0.5, "outdoor": 1.0}
 
-# Persamaan (2.2). Saklar koreksi cuaca, 0 berarti mati dan 1 berarti nyala.
+# Persamaan (2.2). Switch koreksi cuaca, 0 berarti mati dan 1 berarti nyala.
 # Merupakan parameter masukan, bukan variabel keputusan, karena optimizer yang
 # bebas memilih akan selalu mematikannya demi memperbaiki nilai objektif.
 # Disapu penyetelan.py Percobaan D. Pada dataset ini rho paling besar 0,0400
@@ -126,6 +126,22 @@ JAM_SELESAI_AKTIVITAS = 20
 # Biaya bahan bakar, Tabel 2.9.
 KBBM = 12.0       # kilometer per liter
 HBBM = 10_000.0   # rupiah per liter
+
+# Beban waktu setiap perhentian. Mencakup mencari parkir, berjalan dari tempat
+# parkir, dan membeli tiket masuk. Komponen terbesarnya mencari parkir, yang
+# menurut tinjauan Shoup atas enam belas studi di sebelas kota rata-rata
+# delapan menit untuk kendaraan roda empat. Sisanya, berjalan kaki dan
+# membeli tiket, ditetapkan sebagai asumsi rancangan sebesar tujuh menit.
+#
+# Bebannya ditambahkan ke durasi kunjungan tau, bukan ke waktu tempuh arc,
+# sebab beban itu terjadi sekali setiap perhentian. Ditaruh di arc, perjalanan
+# beruntun akan menghitungnya dua kali.
+#
+# Lima belas menit adalah nilai bawaan dan nilai yang dipakai seluruh percobaan
+# Bab IV. Pada aplikasi web nilainya menjadi masukan pengguna dengan nama waktu
+# luang per destinasi, sebab yang diwakilinya bukan hanya parkir dan tiket,
+# melainkan juga seberapa longgar jadwal yang diinginkan pengguna.
+BEBAN_PERHENTIAN = 15.0
 
 # Jarak masih ditaksir dari koordinat. FAKTOR_JALAN mengubah jarak garis lurus
 # jadi perkiraan jarak jalan, dan kecepatannya dibedakan karena perjalanan
@@ -249,7 +265,7 @@ def skor_gabungan(mu, pi):
 def skor_terkoreksi(skor, gamma, rho, w=CUACA_AKTIF):
     """Persamaan (2.2). Skor dikoreksi probabilitas presipitasi.
 
-    w adalah saklar; w=0 berarti skor kembali ke nilai dasarnya.
+    w adalah switch cuaca; w=0 berarti skor kembali ke nilai dasarnya.
     """
     return skor * (1.0 - w * gamma * rho)
 
@@ -536,7 +552,7 @@ def validasi_dataset(P, H, node, cuaca, tanggal):
 
 def muat_dataset(data_path=DATA_PATH, kota_dipilih=None, kategori_dipilih=None,
                  tanggal_mulai=None, jumlah_hari=3, v_ref=None,
-                 cuaca_aktif=CUACA_AKTIF, cuaca_hidup=False):
+                 cuaca_aktif=CUACA_AKTIF, cuaca_hidup=False, beban_perhentian=None):
     """Himpunan node beserta parameter model.
 
     Tanggal di luar rentang data cuaca digeser ke awal rentang, dan
@@ -654,6 +670,9 @@ def muat_dataset(data_path=DATA_PATH, kota_dipilih=None, kategori_dipilih=None,
         for d in range(1, jumlah_hari + 1)
     }
 
+    # Tanpa isian, beban perhentian memakai nilai bawaan yang dipakai Bab IV.
+    beban = BEBAN_PERHENTIAN if beban_perhentian is None else float(beban_perhentian)
+
     return {
         "data_path": data_path,
         "P": P,
@@ -672,7 +691,12 @@ def muat_dataset(data_path=DATA_PATH, kota_dipilih=None, kategori_dipilih=None,
         "gamma": {i: node[i]["gamma"] for i in P},
         "f": {i: node[i]["tiket"] for i in P},
         "p": {h: node[h]["harga_malam"] for h in H},
-        "tau": {i: node[i]["durasi"] for i in P},
+        # Durasi kunjungan ditambah beban per perhentian, sehingga seluruh
+        # metode memakai angka yang sama tanpa perlu tahu soal kendaraannya.
+        "tau": {i: node[i]["durasi"] + beban for i in P},
+        "durasi_kunjungan": {i: node[i]["durasi"] for i in P},
+        "beban_perhentian": beban,
+        "kbbm": KBBM,
         "jam": jam,
         "delta": delta,
         "t": t_mat,
@@ -710,7 +734,7 @@ def cetak_ringkasan(data_path=DATA_PATH):
           f"rata {sum(u.values()) / len(u):.2f}")
 
     rho = data["rho"]
-    print(f"saklar cuaca w    : {data['cuaca_aktif']}")
+    print(f"switch cuaca w    : {data['cuaca_aktif']}")
     print(f"jendela aktivitas : jam {JAM_MULAI_AKTIVITAS} sampai {JAM_SELESAI_AKTIVITAS}")
     print(f"presipitasi       : rata {sum(rho.values()) / len(rho):.3f}  maks {max(rho.values()):.3f}  (maksimum per hari)")
     s_bar = data["s_bar"]
@@ -758,3 +782,101 @@ def cetak_ringkasan(data_path=DATA_PATH):
 
 if __name__ == "__main__":
     cetak_ringkasan()
+
+
+def dengan_destinasi_tambahan(data, daftar):
+    """Salinan dataset yang diperluas beberapa destinasi sementara.
+
+    Dipakai fitur tambah destinasi pada aplikasi. Hasilnya TIDAK disimpan ke
+    mana pun: pemanggil memperoleh salinan baru, sedangkan dataset penelitian
+    tetap beku pada 120 node. Itu disengaja, sebab seluruh angka Bab IV harus
+    tetap dapat direproduksi orang lain; destinasi yang ditambahkan pengguna
+    hilang begitu halamannya dimuat ulang.
+
+    Jarak dan waktu tempuhnya ditaksir dari koordinat memakai haversine dikali
+    FAKTOR_JALAN, yaitu jalur cadangan yang sama dengan yang dipakai bangun_matriks
+    ketika sebuah pasangan tidak ada di matriks OpenRouteService. Taksiran itu
+    kurang tepat daripada jaringan jalan sungguhan, dan pemanggil sebaiknya
+    menyatakannya kepada pengguna.
+
+    Skor diminta langsung dalam rentang 0 sampai 10, bukan diturunkan dari
+    rating dan jumlah ulasan. Alasannya acuan v_ref dihitung dari seluruh
+    dataset saat pemuatan, sehingga menurunkannya di sini akan memakai acuan
+    yang berbeda dari destinasi lain.
+    """
+    if not daftar:
+        return data
+
+    baru = dict(data)
+    for kunci in ("node", "s", "u", "s_bar", "f", "p", "tau", "durasi_kunjungan",
+                  "jam", "rho", "gamma", "delta", "t", "g"):
+        if kunci in baru and isinstance(baru[kunci], dict):
+            baru[kunci] = dict(baru[kunci])
+    baru["P"] = list(data["P"])
+    baru["H"] = list(data["H"])
+
+    for k, isian in enumerate(daftar, start=1):
+        kode = _teks(isian.get("id")) or "DX%02d" % k
+        if kode in baru["node"]:
+            raise ValueError("Kode destinasi tambahan bentrok: %s" % kode)
+        kota = _teks(isian.get("kota"))
+        if kota not in data["kota"]:
+            raise ValueError(
+                "Kota destinasi tambahan di luar dataset: %r. Pilihannya %s."
+                % (kota, ", ".join(data["kota"])))
+        skor = float(isian.get("skor") or 0)
+        if not 0 <= skor <= 10:
+            raise ValueError("Skor destinasi tambahan harus 0 sampai 10.")
+        durasi = float(isian.get("durasi") or 0)
+        if durasi <= 0:
+            raise ValueError("Durasi kunjungan destinasi tambahan harus positif.")
+        sifat = (_teks(isian.get("sifat")) or "mixed").lower()
+        buka, tutup, _ = parse_jam_operasional(_teks(isian.get("jam_buka_teks")))
+
+        simpul = {
+            "nama": _teks(isian.get("nama")) or kode,
+            "kota": kota,
+            "kategori": _teks(isian.get("kategori")) or "Lainnya",
+            "peran": "destinasi",
+            "lat": float(isian["lat"]),
+            "lon": float(isian["lon"]),
+            "skor": skor,
+            "tiket": float(isian.get("tiket") or 0),
+            "durasi": durasi,
+            "gamma": GAMMA.get(sifat, 0.5),
+            "sifat": sifat,
+            "jam_buka_teks": _teks(isian.get("jam_buka_teks")),
+            "tambahan": True,
+        }
+        baru["node"][kode] = simpul
+        baru["P"].append(kode)
+        baru["s"][kode] = skor
+        baru["f"][kode] = simpul["tiket"]
+        baru["tau"][kode] = durasi + data.get("beban_perhentian", BEBAN_PERHENTIAN)
+        baru["durasi_kunjungan"][kode] = durasi
+        baru["jam"][kode] = (buka, tutup)
+        baru["gamma"][kode] = simpul["gamma"]
+        # Peluang hujan mengikuti kotanya, persis seperti destinasi lain.
+        for d in data["D"]:
+            contoh = next((i for i in data["P"]
+                           if data["node"][i]["kota"] == kota), None)
+            baru["rho"][kode, d] = data["rho"][contoh, d] if contoh else 0.0
+            baru["s_bar"][kode, d] = skor_terkoreksi(
+                skor, simpul["gamma"], baru["rho"][kode, d],
+                data.get("cuaca_aktif", CUACA_AKTIF))
+
+        # Jarak dan waktu ke seluruh node yang sudah ada, kedua arah.
+        for lain in list(baru["node"]):
+            if lain == kode:
+                baru["delta"][kode, kode] = 0.0
+                baru["t"][kode, kode] = 0.0
+                baru["g"][kode, kode] = 0.0
+                continue
+            for a, b in ((kode, lain), (lain, kode)):
+                km, menit, rupiah = _pasangan_haversine(baru["node"], a, b)
+                baru["delta"][a, b] = km
+                baru["t"][a, b] = menit
+                baru["g"][a, b] = rupiah
+
+    baru["N"] = baru["P"] + baru["H"]
+    return baru

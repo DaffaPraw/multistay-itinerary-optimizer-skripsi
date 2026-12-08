@@ -29,8 +29,11 @@ import urllib.request
 import dataset as DS
 
 # -- pengaturan --
-URL = "https://api.openrouteservice.org/v2/matrix/driving-car"
-URL_RUTE = "https://api.openrouteservice.org/v2/directions/driving-car/geojson"
+# HeiGIT memindahkan seluruh layanan openrouteservice dari api.openrouteservice.org
+# ke api.heigit.org. Alamat lama menjawab 410 Gone, dan kunci API yang sama tetap
+# berlaku di alamat baru tanpa perubahan header.
+URL = "https://api.heigit.org/openrouteservice/v2/matrix/driving-car"
+URL_RUTE = "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson"
 PROFIL = "driving-car"
 
 # Batas layanan pada paket gratis adalah 3.500 pasangan berarah per permintaan,

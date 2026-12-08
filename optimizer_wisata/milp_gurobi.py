@@ -60,7 +60,7 @@ def ambil_subset(data, maks_destinasi=MAKS_DESTINASI, maks_hotel=MAKS_HOTEL):
 
 
 def bangun_model(data, anggaran, bobot, P, H, kunci=None, tolak=None,
-                 minimum_kategori=None, kategori_wajib=None):
+                 minimum_kategori=None, kategori_wajib=None, maksimum_kategori=None):
     """Model lengkap: variabel, objektif (2.1), dan batasan (2.6) sampai (2.18)."""
     M.periksa_bobot(bobot)
     kunci = set(kunci or [])
@@ -124,6 +124,13 @@ def bangun_model(data, anggaran, bobot, P, H, kunci=None, tolak=None,
                 mdl.addConstr(
                     gp.quicksum(v[i] for i in anggota) >= minimum_kategori.get(kat, 1),
                     name=f"c27a_{kat}")
+
+    # ---------------- batas maksimum kategori, pasangan dari (2.7a)
+    for kat, maks in (maksimum_kategori or {}).items():
+        anggota = [i for i in P if node[i]["kategori"] == kat]
+        if anggota:
+            mdl.addConstr(gp.quicksum(v[i] for i in anggota) <= maks,
+                          name=f"c27a_maks_{kat}")
 
     # ---------------- (2.7b) cakupan kota, sekurangnya satu destinasi per kota.
     # Akomodasi tidak dihitung; menginap bukan berwisata.
@@ -226,6 +233,36 @@ def bangun_model(data, anggaran, bobot, P, H, kunci=None, tolak=None,
                 a_tiba[i, d] + tau[i] <= M.T_SELESAI + BIG_M * (1 - y[i, d]),
                 name=f"c215a_{i}_{d}")
 
+    # ---------------- (2.15b) dan (2.15c) jendela waktu majemuk akibat
+    # istirahat makan. Istirahat memotong hari menjadi beberapa ruas, dan
+    # setiap kunjungan harus muat utuh di dalam salah satu ruas. Inilah
+    # padanan tepat dari penggeseran jam yang dikerjakan jadwal_hari pada
+    # kedua metode heuristik, sehingga ketiganya dibatasi hal yang sama.
+    #
+    # Peubah w memilih ruas bagi tiap kunjungan. Ia hanya dibuat untuk ruas
+    # yang cukup lebar bagi destinasi bersangkutan; destinasi yang tidak muat
+    # pada ruas mana pun otomatis terpaksa tidak terpilih, sebab jumlah w-nya
+    # kosong sehingga y dipaksa nol.
+    ruas = M.ruas_aktivitas()
+    muat = {(i, s): (b - a) >= tau[i] - 1e-9
+            for i in P for s, (a, b) in enumerate(ruas)}
+    w = mdl.addVars([(i, d, s) for i in P for d in D
+                     for s in range(len(ruas)) if muat[i, s]],
+                    vtype=GRB.BINARY, name="w")
+    for d in D:
+        for i in P:
+            pilihan = [s for s in range(len(ruas)) if muat[i, s]]
+            mdl.addConstr(gp.quicksum(w[i, d, s] for s in pilihan) == y[i, d],
+                          name=f"c215b_{i}_{d}")
+            for s in pilihan:
+                awal_s, akhir_s = ruas[s]
+                mdl.addConstr(
+                    a_tiba[i, d] >= awal_s - BIG_M * (1 - w[i, d, s]),
+                    name=f"c215c1_{i}_{d}_{s}")
+                mdl.addConstr(
+                    a_tiba[i, d] + tau[i] <= akhir_s + BIG_M * (1 - w[i, d, s]),
+                    name=f"c215c2_{i}_{d}_{s}")
+
     # ---------------- (2.17) total biaya tiket, akomodasi, dan bahan bakar
     # tidak melampaui anggaran
     mdl.addConstr(
@@ -242,7 +279,8 @@ def bangun_model(data, anggaran, bobot, P, H, kunci=None, tolak=None,
         if i in tolak:
             mdl.addConstr(v[i] == 0, name=f"c218b_{i}")
 
-    return mdl, {"v": v, "y": y, "z": z, "x": x, "a": a_tiba, "q": q}, arc
+    return mdl, {"v": v, "y": y, "z": z, "x": x, "a": a_tiba, "q": q,
+                 "w": w, "ruas": ruas}, arc
 
 
 def _rekonstruksi(data, vr, P, H, arc):
@@ -290,7 +328,7 @@ def jalankan_milp(data, anggaran, bobot, kunci=None, tolak=None,
                   maks_destinasi=MAKS_DESTINASI, maks_hotel=MAKS_HOTEL,
                   batas_waktu=BATAS_WAKTU_DETIK, cetak=False, log_berkas=None,
                   nodefile_gb=None, batas_memori_gb=None, nodefile_dir=None,
-                  utas=None):
+                  utas=None, maksimum_kategori=None):
     """Menjalankan MILP pada subset kecil dan mengembalikan solusi beserta gap.
 
     Dataset disempitkan ke subset lebih dulu supaya penilaian memakai
@@ -328,7 +366,7 @@ def jalankan_milp(data, anggaran, bobot, kunci=None, tolak=None,
     sub["kota"] = sorted({data["node"][i]["kota"] for i in P})
 
     mdl, vr, arc = bangun_model(sub, anggaran, bobot, P, H, kunci, tolak,
-                                minimum_kategori, kategori_wajib)
+                                minimum_kategori, kategori_wajib, maksimum_kategori)
     # batas_waktu None berarti tanpa batas waktu. Batasnya harus dilepas
     # secara tersurat, sebab bangun_model sudah memasang BATAS_WAKTU_DETIK
     # supaya pemakaian cepat tidak menggantung; sekadar tidak memasang apa pun
@@ -395,7 +433,8 @@ def jalankan_milp(data, anggaran, bobot, kunci=None, tolak=None,
         return keluaran
 
     solusi = _rekonstruksi(sub, vr, P, H, arc)
-    hasil = M.fitness(sub, solusi, anggaran, bobot, minimum_kategori, kategori_wajib)
+    hasil = M.fitness(sub, solusi, anggaran, bobot, minimum_kategori, kategori_wajib,
+                      maksimum_kategori=maksimum_kategori)
     ok, pesan = M.validasi_solusi(sub, solusi, kunci, tolak)
 
     keluaran.update({

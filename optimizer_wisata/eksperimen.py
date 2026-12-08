@@ -42,7 +42,11 @@ SEED_AWAL = 1
 # Kuota aktivitas harian untuk skenario skripsi, dalam menit. Naskah
 # menyebut angka ini sebagai setelan percobaan, jadi dipatok di sini dan
 # tidak diambil dari nilai bawaan model.py, yang seluruh lebar jendela.
-BETA_SKENARIO = 600.0
+# Kuota waktu aktivitas harian untuk skenario skripsi, dalam menit.
+# Disamakan dengan lebar jendela aktivitas 08.00 sampai 20.00, sehingga
+# hari berakhir paling lambat pukul 20.00 dan ketiga metode dibatasi hal
+# yang sama. Waktu istirahat makan ikut terhitung di dalamnya.
+BETA_SKENARIO = 720.0
 JUMLAH_SEED = 30
 UKURAN_SUBSET = (8, 10, 12)
 MAKS_HOTEL = 4

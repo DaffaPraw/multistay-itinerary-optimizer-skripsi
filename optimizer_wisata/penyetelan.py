@@ -27,7 +27,7 @@ Empat percobaan:
         benar-benar memenangkan objektifnya sendiri.
 
     Percobaan D, skenario cuaca.
-        Saklar w dinyalakan dan dimatikan. Naskah memperlakukan w sebagai
+        Switch cuaca dinyalakan dan dimatikan. Naskah memperlakukan w sebagai
         parameter masukan, bukan variabel keputusan, jadi yang diukur adalah
         pengaruhnya terhadap pilihan destinasi.
 
@@ -58,7 +58,11 @@ JUMLAH_SEED = 10
 # Kuota aktivitas harian untuk skenario skripsi, dalam menit. Naskah
 # menyebut angka ini sebagai setelan percobaan, jadi dipatok di sini dan
 # tidak diambil dari nilai bawaan model.py, yang seluruh lebar jendela.
-BETA_SKENARIO = 600.0
+# Kuota waktu aktivitas harian untuk skenario skripsi, dalam menit.
+# Disamakan dengan lebar jendela aktivitas 08.00 sampai 20.00, sehingga
+# hari berakhir paling lambat pukul 20.00 dan ketiga metode dibatasi hal
+# yang sama. Waktu istirahat makan ikut terhitung di dalamnya.
+BETA_SKENARIO = 720.0
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hasil")
 
 
@@ -262,7 +266,7 @@ def percobaan_c(data, n_seed):
 
 # ---------------------------------------------------------------- percobaan D
 def percobaan_d(bobot, n_seed, hari):
-    """Skenario cuaca. Saklar w adalah parameter masukan, bukan variabel keputusan."""
+    """Skenario cuaca. Switch cuaca adalah parameter masukan, bukan variabel keputusan."""
     print("\n\nPercobaan D: skenario cuaca")
     print("=" * 92)
     print("w = 0 mengabaikan cuaca, w = 1 menerapkan koreksi (2.2) penuh.")

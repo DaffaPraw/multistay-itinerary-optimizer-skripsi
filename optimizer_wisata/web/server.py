@@ -67,8 +67,44 @@ _simpanan_geometri = {}
 _kunci_kerja = threading.Lock()
 _kerja = {}
 
+# Perkiraan lama proses. Satu angka per metode, sama untuk ketiga profil:
+# lama satu profil ditentukan oleh berapa iterasi berjalan sebelum aturan
+# berhenti dini aktif, dan itu bergantung pada seed, bukan pada profilnya.
+#
+# Angkanya disimpan sebagai detik per satuan ukuran soal, yaitu jumlah hari
+# dikali rata-rata kandidat per kota. Ukuran itu yang menentukan ongkos satu
+# iterasi, sebab tiap hari hanya mengisi destinasi dari kota tempat hari itu
+# berlangsung: satu kota 45 kandidat dan dua kota 90 kandidat sama mahalnya.
+# Nilai awalnya Tabel 4.4, PSO 19,506 detik dan Clarke-Wright Savings 0,152
+# detik pada 3 hari dan dua kota berisi 45 kandidat, lalu diperbarui dengan
+# rata-rata bergerak dari setiap jalan, sehingga mengikuti kecepatan perangkat
+# yang menjalankan peladen. Nilainya tidak disimpan ke berkas.
+_kunci_perkiraan = threading.Lock()
+_perkiraan = {"pso": 19.506 / 135, "cws": 0.152 / 135, "tambahan": 4.0}
 
-def ambil_data(kota, kategori, hari, cuaca=DS.CUACA_AKTIF, tanggal=None):
+
+def ukuran_soal(data):
+    """Jumlah hari dikali rata-rata kandidat destinasi per kota."""
+    kota = {data["node"][i]["kota"] for i in data["P"]}
+    return len(data["D"]) * len(data["P"]) / max(1, len(kota))
+
+
+def _catat_lama(metode, detik, ukuran=None):
+    """Memperbarui perkiraan dengan bobot separuh untuk jalan terbaru."""
+    with _kunci_perkiraan:
+        if metode is None:
+            _perkiraan["tambahan"] = 0.5 * _perkiraan["tambahan"] + 0.5 * max(0.0, detik)
+        elif ukuran:
+            _perkiraan[metode] = 0.5 * _perkiraan[metode] + 0.5 * detik / ukuran
+
+
+def perkiraan():
+    with _kunci_perkiraan:
+        return {"pso": round(_perkiraan["pso"], 6), "cws": round(_perkiraan["cws"], 6),
+                "tambahan": round(_perkiraan["tambahan"], 2)}
+
+
+def ambil_data(kota, kategori, hari, cuaca=DS.CUACA_AKTIF, tanggal=None, beban=None):
     """Memuat dataset sekali untuk setiap kombinasi penyaringan, lalu dipakai ulang.
 
     Pemuatan membaca berkas Excel dan menyusun matriks seluruh pasangan node,
@@ -77,13 +113,17 @@ def ambil_data(kota, kategori, hari, cuaca=DS.CUACA_AKTIF, tanggal=None):
     """
     # Jendela aktivitas ikut jadi kunci, sebab rho diambil pada jendela itu saat
     # dataset dimuat. Tanpa itu, mengubah jendela memakai ulang dataset lama.
-    # Jendela aktivitas dan saklar cuaca ikut jadi kunci, sebab rho diambil pada
+    # Jendela aktivitas dan switch cuaca ikut jadi kunci, sebab rho diambil pada
     # jendela itu dan skor terkoreksi s_bar dihitung, keduanya saat dataset dimuat.
     # Tanggal ikut jadi kunci. Tanpa itu, mengganti tanggal akan memakai ulang
     # dataset tanggal sebelumnya, beserta rho-nya yang sudah tidak berlaku.
+    # Konsumsi bahan bakar dan beban perhentian ikut jadi kunci singgahan,
+    # sebab keduanya menentukan matriks biaya dan durasi kunjungan efektif.
+    # Beban perhentian kini isian pengguna, waktu luang per destinasi.
+    beban = float(DS.BEBAN_PERHENTIAN if beban is None else beban)
     tanda = (tuple(sorted(kota or ())), tuple(sorted(kategori or ())), int(hari),
              DS.JAM_MULAI_AKTIVITAS, DS.JAM_SELESAI_AKTIVITAS, int(cuaca),
-             str(tanggal or ''))
+             str(tanggal or ''), DS.KBBM, beban)
     with _kunci_data:
         if tanda in _simpanan_data:
             return _simpanan_data[tanda]
@@ -96,6 +136,7 @@ def ambil_data(kota, kategori, hari, cuaca=DS.CUACA_AKTIF, tanggal=None):
         # Cuaca hidup hanya bila tanggalnya memang diminta, sehingga
         # permintaan tanpa tanggal tetap memakai lembar Excel.
         cuaca_hidup=bool(tanggal),
+        beban_perhentian=beban,
     )
     with _kunci_data:
         _simpanan_data[tanda] = data
@@ -135,6 +176,9 @@ def _rangkai_hari(data, solusi, d):
                 "tiba": tiba[n, d],
                 "pergi": tiba[n, d] + tau[n],
                 "durasi": tau[n],
+                "mulai_kunjungan": tiba[n, d] + data["beban_perhentian"],
+                "durasi_kunjungan": node[n]["durasi"],
+                "beban": data["beban_perhentian"],
                 "skor": round(data["s_bar"][n, d], 3),
                 "tiket": data["f"][n],
                 "kategori": node[n]["kategori"],
@@ -268,6 +312,7 @@ def _jalankan_kerja(kerja_id, permintaan):
             _kerja[kerja_id]["tahap"] = teks
             _kerja[kerja_id]["bagian"] = bagian
 
+    mulai_kerja_detik = time.perf_counter()
     try:
         tahap("memeriksa masukan", 0.03)
         anggaran = float(permintaan.get("anggaran") or 3_000_000)
@@ -279,8 +324,40 @@ def _jalankan_kerja(kerja_id, permintaan):
 
         # Minat kategori dikirim sebagai pasangan kategori dan jumlah minimum.
         minat = permintaan.get("minat") or {}
-        kategori = sorted(minat.keys()) or None
         minimum_kategori = {k: int(v) for k, v in minat.items() if int(v) > 0} or None
+
+        # Batas maksimum dikirim terpisah, sebagai pasangan kategori dan jumlah
+        # paling banyak. Kategori tanpa isian tidak dibatasi. Mengisi batas
+        # maksimum tidak menyaring kategori lain: kategori yang dibatasi tetap
+        # menjadi kandidat sampai batasnya, sehingga pengguna dapat mengurangi
+        # satu kategori tanpa harus mencentang seluruh kategori lainnya.
+        maksimum_kategori = {}
+        for k, v in (permintaan.get("maksimum") or {}).items():
+            if v is None or str(v).strip() == "":
+                continue
+            if int(v) < 0:
+                raise ValueError(f"Batas maksimum kategori {k} tidak boleh negatif.")
+            maksimum_kategori[k] = int(v)
+        for k, butuh in (minimum_kategori or {}).items():
+            if k in maksimum_kategori and butuh > maksimum_kategori[k]:
+                raise ValueError(
+                    f"Kategori {k}: minimum {butuh} lebih besar daripada "
+                    f"maksimum {maksimum_kategori[k]}.")
+        maksimum_kategori = maksimum_kategori or None
+
+        # Kategori yang dicentang menyaring kandidat. Tanpa centang, seluruh
+        # kategori boleh. Kategori yang diberi batas maksimum ikut menjadi
+        # kandidat bila ada kategori lain yang dicentang.
+        kategori = (sorted(set(minat) | set(maksimum_kategori or {}))
+                    if minat else None)
+
+        # Waktu luang per destinasi, dalam menit. Dulu tetap 15 menit untuk
+        # parkir dan membeli tiket; kini pengguna yang menentukan seberapa
+        # longgar jadwalnya. Kosong berarti nilai bawaan yang dipakai Bab IV.
+        jeda = permintaan.get("jeda")
+        jeda = DS.BEBAN_PERHENTIAN if jeda is None or str(jeda).strip() == "" else float(jeda)
+        if not 0 <= jeda <= 120:
+            raise ValueError("Waktu luang per destinasi di luar rentang 0 sampai 120 menit.")
         # Persamaan (2.7a) baru mengikat bila kategori wajibnya disebutkan, baik
         # pada penalti, pada langkah perbaikan, maupun pada batasan MILP. Yang
         # wajib adalah kategori yang diberi jumlah minimum oleh pengguna;
@@ -309,7 +386,16 @@ def _jalankan_kerja(kerja_id, permintaan):
         # memperoleh skor apa adanya; yang peduli memperoleh skor terkoreksi.
         cuaca = 1 if permintaan.get("cuaca") else 0
         tanggal = permintaan.get("tanggal") or None
-        data = ambil_data(permintaan.get("kota"), kategori, hari, cuaca, tanggal)
+
+        data = ambil_data(permintaan.get("kota"), kategori, hari, cuaca, tanggal, jeda)
+
+        # Destinasi yang ditambahkan pengguna hanya hidup pada permintaan ini.
+        # Dikirim ulang oleh browser setiap kali, tidak disimpan di server dan
+        # tidak menyentuh berkas dataset, sehingga dataset penelitian tetap
+        # beku pada 120 node dan seluruh angka Bab IV tetap dapat diulang.
+        tambahan = permintaan.get("destinasi_tambahan") or []
+        if tambahan:
+            data = DS.dengan_destinasi_tambahan(data, tambahan)
 
         if kunci:
             asing = [i for i in kunci if i not in data["P"]]
@@ -317,25 +403,57 @@ def _jalankan_kerja(kerja_id, permintaan):
                 raise ValueError(
                     "Destinasi yang dikunci tidak ada pada kandidat setelah "
                     f"penyaringan kota dan kategori: {asing}")
+            # Destinasi terkunci wajib masuk, jadi jumlahnya tidak boleh
+            # melampaui batas maksimum kategorinya sendiri.
+            terkunci = M.jumlah_kategori(data, kunci)
+            for k, maks in (maksimum_kategori or {}).items():
+                if terkunci.get(k, 0) > maks:
+                    raise ValueError(
+                        f"Ada {terkunci[k]} destinasi {k} yang dikunci, melebihi "
+                        f"batas maksimum {maks}.")
 
         metode = (permintaan.get("metode") or "pso").lower()
         # Bawaannya menjalankan ketiga profil bobot sekaligus, sesuai rancangan
         # pada Subbab 3.1.3 yang menyatakan Halaman Hasil menyajikan tiga
-        # alternatif dan pengguna tidak memilih bobot sendiri. Satu profil
-        # tunggal tetap dapat diminta, dan itu dipakai ketika menguji.
-        profil_diminta = permintaan.get("profil") or "semua"
-        semua_profil = profil_diminta == "semua"
-        profil_dipakai = (list(M.PROFIL_BOBOT) if semua_profil else [profil_diminta])
-        for pr in profil_dipakai:
-            if pr not in M.PROFIL_BOBOT:
-                raise ValueError(f"Profil bobot tidak dikenal: {pr}")
-
-        # (3.6) nomor urut pengguna dipakai sebagai seed. Isian seed langsung
-        # tetap diterima karena dipakai ketika menguji.
-        if permintaan.get("pengguna"):
-            seed = PSO.seed_pengguna(permintaan["pengguna"])
+        # alternatif. Pengguna boleh memilih profil mana saja yang disusun,
+        # sebab tiap profil menambah lama proses, tetapi tetap tidak menentukan
+        # nilai bobotnya sendiri. Permintaan boleh berupa "semua", satu kunci
+        # profil, atau daftar kunci profil.
+        profil_diminta = permintaan.get("profil")
+        if profil_diminta in (None, "", "semua"):
+            profil_dipakai = list(M.PROFIL_BOBOT)
         else:
-            seed = int(permintaan.get("seed") or PSO.SEED)
+            daftar = (profil_diminta if isinstance(profil_diminta, list)
+                      else [profil_diminta])
+            for pr in daftar:
+                if pr not in M.PROFIL_BOBOT:
+                    raise ValueError(f"Profil bobot tidak dikenal: {pr}")
+            profil_dipakai = [pr for pr in M.PROFIL_BOBOT if pr in daftar]
+            if not profil_dipakai:
+                raise ValueError("Pilih sekurang-kurangnya satu profil bobot.")
+        banyak_profil = len(profil_dipakai) > 1
+
+        # Pemilihan seed bertingkat tiga, dari yang paling ditentukan pengguna
+        # ke yang paling bebas:
+        #
+        #   1. isian seed langsung     dipakai apa adanya, hasilnya dapat diulang
+        #   2. nomor urut pengguna     Persamaan (3.6), satu pengguna satu seed
+        #   3. tidak keduanya          diundi dari jam
+        #
+        # Tingkat ketiga adalah yang baru. Sebelumnya tidak ada, sehingga
+        # permintaan tanpa seed selalu memakai nilai tetap dan pengguna yang
+        # meminta ulang menerima rencana yang sama persis. Seed yang terpakai
+        # selalu dilaporkan kembali supaya rencana yang disukai dapat dipanggil
+        # ulang dengan mengisikannya ke kotak seed.
+        if permintaan.get("seed"):
+            seed = int(permintaan["seed"])
+            asal_seed = "ditentukan pengguna"
+        elif permintaan.get("pengguna"):
+            seed = PSO.seed_pengguna(permintaan["pengguna"])
+            asal_seed = "nomor urut pengguna"
+        else:
+            seed = PSO.seed_waktu()
+            asal_seed = "diundi dari jam"
         hasil = {}
         langkah = [(pr, mt) for pr in profil_dipakai
                    for mt in (["pso", "cws"] if metode == "banding" else [metode])]
@@ -355,35 +473,47 @@ def _jalankan_kerja(kerja_id, permintaan):
                     data, anggaran, bobot, kunci=kunci, tolak=tolak,
                     minimum_kategori=minimum_kategori,
                     kategori_wajib=kategori_wajib,
+                    maksimum_kategori=maksimum_kategori,
                     seed=seed, kabar=kabar)
             elif mt == "cws":
                 tahap(f"{label}: Clarke-Wright Savings", dasar)
                 keluaran = CWS.jalankan_cws(
                     data, anggaran, bobot, kunci=kunci, tolak=tolak,
                     minimum_kategori=minimum_kategori,
-                    kategori_wajib=kategori_wajib)
+                    kategori_wajib=kategori_wajib,
+                    maksimum_kategori=maksimum_kategori)
             else:
                 raise ValueError(f"Metode tidak dikenal: {mt}")
+            _catat_lama(mt, keluaran.get("runtime", 0.0), ukuran_soal(data))
 
-            nama = f"{pr}_{mt}" if (semua_profil or metode == "banding") else mt
+            nama = f"{pr}_{mt}" if (banyak_profil or metode == "banding") else mt
             hasil[nama] = rangkai_hasil(data, keluaran, anggaran, tolak)
             hasil[nama]["profil"] = label
             hasil[nama]["profil_kunci"] = pr
             hasil[nama]["bobot"] = bobot
 
         tahap("selesai", 1.0)
+        _catat_lama(None, time.perf_counter() - mulai_kerja_detik
+                    - sum(h["runtime"] for h in hasil.values()))
         with _kunci_kerja:
             _kerja[kerja_id].update({
                 "status": "selesai",
                 "hasil": hasil,
                 "urutan": list(hasil.keys()),
-                "profil": M.NAMA_PROFIL.get(profil_diminta, "Semua profil"),
+                "profil": ("Semua profil" if len(profil_dipakai) == len(M.PROFIL_BOBOT)
+                           else ", ".join(M.NAMA_PROFIL[p] for p in profil_dipakai)),
+                "perkiraan": perkiraan(),
                 "anggaran": anggaran,
                 "hari": hari,
                 "kunci": kunci or [],
                 "tolak": tolak or [],
                 "minat": minat,
+                "maksimum": maksimum_kategori or {},
                 "catatan": data.get("catatan", []),
+                "seed": seed,
+                "asal_seed": asal_seed,
+                "kbbm": data.get("kbbm"),
+                "beban_perhentian": data.get("beban_perhentian"),
             })
     except Exception as galat:                     # noqa: BLE001
         with _kunci_kerja:
@@ -471,10 +601,18 @@ def keterangan():
     akomodasi = {k: v for k, v in node.items() if v["peran"] == "akomodasi"}
     kategori = sorted({v["kategori"]
                        for v in destinasi.values()})
+    # Jumlah kandidat tiap kategori dikirim supaya formulir dapat membatasi
+    # jumlah minimum pada angka yang benar-benar tersedia. Satu angka tetap
+    # tidak bisa benar untuk seluruh kategori, sebab isinya tidak sama rata:
+    # Sejarah & Museum jauh lebih banyak daripada Ruang Kota & Seni.
+    kategori_jumlah = {k: sum(1 for v in destinasi.values()
+                              if v["kategori"] == k)
+                       for k in kategori}
     matriks = DS._muat_matriks_ors()
     return {
         "kota": sorted({v["kota"] for v in node.values()}),
         "kategori": kategori,
+        "kategori_jumlah": kategori_jumlah,
         "jumlah_destinasi": len(destinasi),
         "jumlah_akomodasi": len(akomodasi),
         "profil": [{"kunci": k, "nama": M.NAMA_PROFIL[k], "bobot": v}
@@ -484,9 +622,16 @@ def keterangan():
             "node": len(matriks["ids"]),
         },
         "cuaca_bawaan": DS.CUACA_AKTIF,
+        # Nilai bawaan waktu luang per destinasi dan parameter PSO, supaya
+        # formulir menampilkan angka yang benar-benar dipakai peladen.
+        "jeda_bawaan": DS.BEBAN_PERHENTIAN,
+        "pso": {"partikel": PSO.JUMLAH_PARTIKEL, "iterasi": PSO.MAKS_ITERASI,
+                "sabar": PSO.SABAR},
+        "perkiraan": perkiraan(),
         "kuota_menit": M.BETA,
         "mulai_menit": M.T_MULAI,
         "selesai_menit": M.T_SELESAI,
+        "istirahat": [{"mulai": a, "selesai": b} for a, b in M.ISTIRAHAT],
         "tanggal_awal": _tanggal_awal(),
         "tanggal_min": _batas_tanggal()[0],
         "tanggal_maks": _batas_tanggal()[1],

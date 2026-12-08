@@ -12,7 +12,7 @@ Dua penyesuaian terhadap Tabel L3.1 lama:
        lagi dibiarkan tanpa harga.
     2. H2 diberi skor utilitas, karena Persamaan (2.1c) membutuhkannya.
 
-Saklar cuaca sengaja dinyalakan di sini, meskipun nilai bawaannya mati, supaya
+Switch cuaca sengaja dinyalakan di sini, meskipun nilai bawaannya mati, supaya
 Persamaan (2.2) tetap dapat diperagakan sebagaimana lampiran versi lama.
 """
 import json
@@ -105,7 +105,7 @@ def main():
     bobot = M.PROFIL_BOBOT["seimbang"]
 
     print("=" * 84)
-    print("SKOR TERKOREKSI CUACA, Persamaan (2.2) dengan saklar menyala")
+    print("SKOR TERKOREKSI CUACA, Persamaan (2.2) dengan switch menyala")
     print("=" * 84)
     print("  node  sifat      skor  gamma   rho h1   s h1   rho h2   s h2")
     for i in data["P"]:
